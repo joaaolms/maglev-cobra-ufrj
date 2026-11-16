@@ -1,10 +1,5 @@
 class MotorLinear:
     def __init__(self, potencia_nominal_kw: float = 120.0, eficiencia: float = 0.88):
-        """
-        Inicializa o motor linear com validacao de parametros
-        :param potencia_nominal_kw: Potencia maxima em kW (Padrao: 120 kW)
-        :param eficiencia: Eficiencia energetica entre 0.0 e 1.0 (Padrao: 0.88 / 88%)
-        """
         if potencia_nominal_kw <= 0:
             raise ValueError("A potencia nominal do motor deve ser um valor estritamente positivo.")
         if not (0.0 < eficiencia <= 1.0):
@@ -16,7 +11,6 @@ class MotorLinear:
         self.em_operacao = False
 
     def ajustar_velocidade_frequencia(self, velocidade_alvo_kmh: float):
-        """Ajusta a frequencia do inversor para controlar a velocidade do veiculo"""
         if velocidade_alvo_kmh < 0:
             raise ValueError("A velocidade alvo nao pode ser negativa.")
 
@@ -29,7 +23,6 @@ class MotorLinear:
             self.frequencia_hz = round(velocidade_alvo_kmh * 1.2, 2)
 
     def calcular_consumo_kwh(self, velocidade_kmh: float, tempo_segundos: float) -> float:
-        """Calcula a energia eletrica consumida (kWh) em um trecho de simulacao"""
         if velocidade_kmh < 0 or tempo_segundos < 0:
             raise ValueError("Velocidade e tempo de viagem nao podem ser valores negativos.")
         if velocidade_kmh == 0 or tempo_segundos == 0:

@@ -1,18 +1,8 @@
-"""
-Assistente de Inteligencia Artificial e Diagnostico Tecnico para o simulador MagLev-Cobra (UFRJ).
-Analisa telemetria, gera boletins de bordo e faz diagnostico de risco.
-"""
-
 import os
 from typing import Dict, Any
 
 class AssistenteMagLev:
     def __init__(self, api_key: str = None, modelo: str = "gemini-1.5-flash"):
-        """
-        Inicializa o assistente de IA.
-        :param api_key: Chave da API opcional (se None, busca no ambiente)
-        :param modelo: Nome do modelo generativo
-        """
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("OPENAI_API_KEY")
         self.modelo = modelo
         self._cliente = None
@@ -50,37 +40,51 @@ class AssistenteMagLev:
         return self._gerar_boletim_offline(telemetria)
 
     def diagnosticar_risco_seguranca(self, telemetria: Dict[str, Any]) -> Dict[str, Any]:
+
         altura = telemetria.get("altura_levitacao_mm", 15.0)
-        ln2 = telemetria.get("nivel_ln2_restante_l", 50.0)
-        massa = telemetria.get("massa_total_kg", 1200.0)
+        ln2 = telemetria.get("nivel_ln2_restante_l", 32.0)
+        massa = telemetria.get("massa_total_kg", 8400.0)
 
         alertas = []
         nivel_risco = "VERDE"
+        risco_levitacao = False
+        risco_ln2 = False
 
+        # Análise de Levitação / Peso de Passageiros
         if altura <= 3.0:
-            alertas.append("[ALERTA CRITICO] Altura de levitacao no limite minimo de 3.0 mm. Risco de atrito mecanico.")
+            alertas.append("[ALERTA CRÍTICO] Altura de levitação no limite mínimo de 3.0 mm. Risco de atrito mecânico por superlotação.")
             nivel_risco = "VERMELHO"
+            risco_levitacao = True
         elif altura <= 5.0:
-            alertas.append("[ATENCAO] Altura de levitacao reduzida devido a carga elevada.")
+            alertas.append("[ATENÇÃO] Altura de levitação reduzida devido à carga elevada de passageiros.")
             nivel_risco = "AMARELO" if nivel_risco != "VERMELHO" else "VERMELHO"
+            risco_levitacao = True
 
+        # Análise de Nível de LN2
         if ln2 <= 10.0:
-            alertas.append("[ALERTA CRITICO] Reservatorio de LN2 em nivel critico (< 10L). Necessaria recarga imediata.")
+            alertas.append("[ALERTA CRÍTICO] Reservatório de LN2 em nível crítico (< 10L). Necessária recarga imediata.")
             nivel_risco = "VERMELHO"
+            risco_ln2 = True
         elif ln2 <= 20.0:
-            alertas.append("[ATENCAO] Reservatorio de LN2 abaixo de 40% da capacidade nominal.")
+            alertas.append("[ATENÇÃO] Reservatório de LN2 abaixo de 40% da capacidade útil.")
             nivel_risco = "AMARELO" if nivel_risco != "VERMELHO" else "VERMELHO"
+            risco_ln2 = True
 
-        if not alertas:
-            recomendacao = "Todos os sistemas operando dentro dos padroes nominais de estabilidade HTS e propulsao LIM."
+        # Tipo específico de alerta
+        if risco_levitacao and risco_ln2:
+            recomendacao = "ATENÇÃO CRÍTICA: Recomenda-se desembarcar passageiros para reduzir a carga E programar recarga de LN2 no pátio."
+        elif risco_levitacao:
+            recomendacao = "ALERTA DE CARGA: Recomenda-se limitar o embarque e desembarcar passageiros nas próximas estações para restaurar a levitação nominal (LN2 está em nível seguro)."
+        elif risco_ln2:
+            recomendacao = "ALERTA TÉRMICO: Recomenda-se programar a recarga de LN2 no pátio na próxima parada (Levitação e carga estão nominais)."
         else:
-            recomendacao = "Recomenda-se ajustar o fluxo de passageiros e programar recarga de LN2 no patio."
+            recomendacao = "SISTEMAS OPERACIONAIS: Todos os sistemas operando dentro dos padrões nominais de estabilidade HTS, levitação e propulsão LIM."
 
         return {
             "nivel_risco": nivel_risco,
             "alertas": alertas,
             "recomendacao_ia": recomendacao,
-            "parecer_tecnico": f"Massa: {massa:.0f}kg | Levitacao: {altura:.1f}mm | LN2: {ln2:.1f}L"
+            "parecer_tecnico": f"Massa: {massa:.0f}kg | Levitação: {altura:.1f}mm | LN2 Útil: {ln2:.1f}L"
         }
 
     def _gerar_boletim_offline(self, t: Dict[str, Any]) -> str:
