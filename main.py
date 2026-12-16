@@ -1,49 +1,85 @@
 from src.modulo_maglev import ModuloMagLev
 from src.linha_maglev import LinhaMagLev
-from src.exceptions import SuperlotacaoError
+from src.exceptions import (
+    EntradaPassageirosInvalidaError,
+    PerdaSupercondutividadeError,
+    SentidoInvalidoError,
+    SuperlotacaoError,
+    TrechoDescontinuoError,
+)
 
 
-def executar_simulacao():
+def executar_bateria_testes_excecoes() -> None:
+    print("\n" + "=" * 60)
+    print("BATERIA DE TESTES DE EXCEÇÕES DE ENGENHARIA (MagLevException)")
     print("=" * 60)
-    print(" SIMULADOR DE OPERACAO MAGLEV-COBRA (UFRJ - CAMPUS FUNDAO)")
-    print("=" * 60)
 
-    cobra = ModuloMagLev(id_modulo="Cobra-01", massa_vazia_kg=1250.0, capacidade_max=30)
-    linha_fundao = LinhaMagLev(nome_linha="Linha 1 - Via Unica Fundao")
+    # Teste 1: Superlotação
+    try:
+        modulo_teste = ModuloMagLev(id_modulo="Cobra-Teste", capacidade_max=20)
+        modulo_teste.embarcar_passageiros(25, silencioso=True)
+    except SuperlotacaoError as e:
+        print(f"[OK] SuperlotacaoError capturada: {e}")
 
-    velocidade_operacao_kmh = 45.0
-    df_resultado = linha_fundao.simular_ciclo_completo(
-        cobra,
+    # Teste 2: Entrada negativa de passageiros
+    try:
+        modulo_teste.embarcar_passageiros(-3, silencioso=True)
+    except EntradaPassageirosInvalidaError as e:
+        print(f"[OK] EntradaPassageirosInvalidaError capturada: {e}")
+
+    # Teste 3: Perda de supercondutividade por esgotamento de LN2
+    try:
+        modulo_seco = ModuloMagLev(id_modulo="Cobra-Criogenia")
+        modulo_seco.criostato.nivel_ln2_l = 0.0
+        modulo_seco.mover_trecho(400.0, 40.0, silencioso=True)
+    except PerdaSupercondutividadeError as e:
+        print(f"[OK] PerdaSupercondutividadeError capturada: {e}")
+
+    # Teste 4: Sentido inválido e trecho descontínuo na linha
+    linha_teste = LinhaMagLev()
+    try:
+        linha_teste.executar_percurso_sentido(ModuloMagLev(), sentido="NORTE", velocidade_kmh=40.0, silencioso=True)
+    except SentidoInvalidoError as e:
+        print(f"[OK] SentidoInvalidoError capturada: {e}")
+
+    try:
+        linha_teste.executar_trecho_individual(
+            ModuloMagLev(),
+            sentido="IDA",
+            estacao_origem="Reitoria",
+            estacao_destino="Hospital Universitário (HU)",
+            velocidade_kmh=45.0,
+        )
+    except TrechoDescontinuoError as e:
+        print(f"[OK] TrechoDescontinuoError capturada: {e}")
+
+
+def main() -> None:
+    cobra = ModuloMagLev(id_modulo="Cobra-01", massa_vazia_kg=8400.0, capacidade_max=20)
+    linha = LinhaMagLev(nome_linha="Circuito Campus Ilha do Fundão - Via Única")
+
+    df_telemetria = linha.simular_ciclo_completo(
+        modulo=cobra,
         num_ciclos=1,
-        velocidade_kmh=velocidade_operacao_kmh
+        velocidade_kmh=45.0,
+        gerar_boletim=True,
     )
 
-    print("\n" + "=" * 60)
-    print(" RESUMO EXECUTIVO DA VIAGEM DE TELEMETRIA")
-    print("=" * 60)
+    print("\n=== RESUMO DA TELEMETRIA COLETADA ===")
+    colunas_exibicao = [
+        "sentido",
+        "estacao_origem",
+        "estacao_destino",
+        "passageiros_a_bordo",
+        "altura_levitacao_mm",
+        "nivel_ln2_restante_l",
+        "consumo_kwh",
+    ]
+    print(df_telemetria[colunas_exibicao].to_string(index=False))
 
-    if not df_resultado.empty:
-        consumo_total_kwh = df_resultado["consumo_kwh"].sum()
-        distancia_total_km = df_resultado["distancia_m"].sum() / 1000.0
-        tempo_total_min = df_resultado["tempo_s"].sum() / 60.0
-        ln2_final_l = df_resultado["nivel_ln2_restante_l"].iloc[-1]
-
-        print(f"- Percurso Total Percorrido: {distancia_total_km:.2f} km")
-        print(f"- Tempo Total em Movimento: {tempo_total_min:.1f} minutos")
-        print(f"- Consumo Eletrico Total do Motor: {consumo_total_kwh:.3f} kWh")
-        print(f"- Nivel de LN2 Restante no Criostato: {ln2_final_l:.1f} Litros")
-
-        linha_fundao.salvar_telemetria_csv("data/telemetria_viagem.csv")
-    else:
-        print("[AVISO] A simulacao foi encerrada prematuramente por falha tecnica.")
-
-    print("\n--- TESTANDO EXCECAO DE SUPERLOTACAO ---")
-    try:
-        cobra_teste = ModuloMagLev("Cobra-Teste", capacidade_max=30)
-        cobra_teste.embarcar_passageiros(50)
-    except SuperlotacaoError as err:
-        print(f"[SUCESSO] Excecao SuperlotacaoError capturada com sucesso: {err}")
+    linha.salvar_telemetria_csv("data/telemetria_viagem.csv")
+    executar_bateria_testes_excecoes()
 
 
 if __name__ == "__main__":
-    executar_simulacao()
+    main()
