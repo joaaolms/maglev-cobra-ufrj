@@ -1,13 +1,7 @@
-# Ambiente virtual 
 maglevcobrasimulvenv/
 .venv/
-
-# Arquivos do Python 
+.env
 __pycache__/ 
 *.pyc 
-
-# Configurações do VS Code 
 .vscode/
-
-# Logs e dados temporários
 *.log
