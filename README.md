@@ -15,19 +15,21 @@ O simulador permite avaliar o comportamento físico e operacional do módulo Mag
 
 ## **Estrutura do Projeto**
 
+```text
 maglev-cobra-ufrj/
 ├── data/
 │   └── telemetria_viagem.csv
 ├── src/
 │   ├── criostato.py        # Modelo térmico/criogênico HTS (LN2 e altura de levitação)
-│   ├── exceptions.py       # Exceções customizadas (MagLevException)
-│   ├── linha_maglev.py     # Execução de trechos e exportação CSV
+│   ├── exceptions.py       # Hierarquia de exceções customizadas (MagLevException)
+│   ├── linha_maglev.py     # Topologia da linha, execução de trechos e exportação CSV
 │   ├── llm_assistant.py    # Copiloto de diagnóstico via OpenRouter com fallback local
 │   ├── modulo_maglev.py    # Modelo do veículo (embarque, desembarque e deslocamento)
 │   └── motor.py            # Modelo do motor linear de indução (frequência e consumo)
-├── app.py                  # Interface interativa no Streamlit
-├── main.py                 # Execução via terminal e testes de exceções
+├── app.py                  # Interface interativa em Streamlit
+├── main.py                 # Execução via terminal e bateria de testes de exceções
 └── requirements.txt
+```
 
 ## **Como Executar**
 
