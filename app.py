@@ -4,12 +4,6 @@ import plotly.graph_objects as go
 import streamlit as st
 
 try:
-    from google import genai
-    TEM_GOOGLE_GENAI = True
-except ImportError:
-    TEM_GOOGLE_GENAI = False
-
-try:
     from streamlit_option_menu import option_menu
     TEM_OPTION_MENU = True
 except ImportError:
@@ -21,40 +15,22 @@ from src.llm_assistant import AssistenteMagLev
 from src.exceptions import MagLevException
 
 
-def obter_chave_gemini(chave_interface: str | None = None) -> str | None:
-    """Busca a chave Gemini na interface, no st.secrets ou nas variáveis de ambiente"""
+def obter_chave_openrouter(chave_interface: str | None = None) -> str | None:
     if chave_interface and chave_interface.strip():
         return chave_interface.strip()
 
     try:
-        chave_secret = st.secrets.get("GEMINI_API_KEY") or st.secrets.get("GOOGLE_API_KEY")
+        chave_secret = st.secrets.get("OPENROUTER_API_KEY")
         if chave_secret and str(chave_secret).strip():
             return str(chave_secret).strip()
     except Exception:
         pass
 
-    chave_env = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    chave_env = os.environ.get("OPENROUTER_API_KEY")
     if chave_env and chave_env.strip():
         return chave_env.strip()
 
     return None
-
-
-def criar_cliente_gemini(api_key: str | None):
-    """Inicializa o cliente Gemini suportando tanto chaves AIza quanto AQ"""
-    if not api_key or not TEM_GOOGLE_GENAI:
-        return None
-
-    chave = api_key.strip()
-    if chave.startswith("AIza"):
-        return genai.Client(api_key=chave)
-    elif chave.startswith("AQ."):
-        return genai.Client(vertexai=True, api_key=chave)
-    else:
-        try:
-            return genai.Client(api_key=chave)
-        except Exception:
-            return genai.Client(vertexai=True, api_key=chave)
 
 
 st.set_page_config(
@@ -81,7 +57,6 @@ st.markdown(
             border-radius: 8px;
             background-color: #161A24;
         }
-        /* Oculta os textos cinzas automáticos ("Press Enter to submit form" / "Press Enter to apply") */
         [data-testid="InputInstructions"] {
             display: none !important;
         }
@@ -314,7 +289,6 @@ def renderizar_painel_ia_e_tabela(
     historico_excecoes: list,
     chave_prefixo: str,
 ) -> None:
-    """Renderiza o Copiloto Operacional (IA), log de exceções e tabela detalhada."""
     st.divider()
     aba_ia, aba_tabela = st.tabs(
         [
@@ -366,12 +340,12 @@ def renderizar_painel_ia_e_tabela(
         with col_status_ia:
             if assistente.ia_ativa:
                 st.info(
-                    "Chave API GEMINI ativa (AIza / AQ). Clique em gerar parecer ou envie uma pergunta abaixo.",
+                    "Chave API OpenRouter ativa. Clique em gerar parecer ou envie uma pergunta abaixo.",
                     icon=":material/check_circle:",
                 )
             else:
                 st.caption(
-                    "Modo determinístico local ativo. Informe sua Chave API GEMINI (AIza... ou AQ....) na barra lateral para habilitar respostas generativas."
+                    "Modo determinístico local ativo. Informe sua Chave API OpenRouter na barra lateral para habilitar respostas generativas."
                 )
 
         if f"{chave_prefixo}_parecer_md" in st.session_state:
@@ -417,7 +391,6 @@ def renderizar_painel_ia_e_tabela(
         )
 
 
-# BARRA LATERAL
 with st.sidebar:
     st.markdown("### :material/tune: Painel de Controle")
 
@@ -482,27 +455,17 @@ with st.sidebar:
         help="Se ativado, bloqueia imediatamente a operação ao atingir superlotação ou levitação <= 3,0 mm.",
     )
 
-    with st.expander("Chave API Gemini (Opcional)", icon=":material/key:"):
+    with st.expander("Chave API OpenRouter (Opcional)", icon=":material/key:"):
         api_key_input = st.text_input(
-            "Chave API GEMINI (AIza... ou AQ....)",
+            "Chave API OpenRouter",
             type="password",
-            value=obter_chave_gemini() or "",
-            placeholder="Cole sua chave AIza... ou AQ.... aqui",
+            value="",
+            placeholder="Cole sua chave OpenRouter aqui",
         )
 
-    chave_resolvida = obter_chave_gemini(api_key_input)
+    chave_resolvida = obter_chave_openrouter(api_key_input)
     assistente_global = AssistenteMagLev(api_key=chave_resolvida)
 
-    # Garante suporte universal (AIza... e AQ....) no cliente interno de AssistenteMagLev
-    if chave_resolvida:
-        cliente_universal = criar_cliente_gemini(chave_resolvida)
-        if cliente_universal is not None:
-            assistente_global.api_key = chave_resolvida
-            assistente_global._cliente = cliente_universal
-            assistente_global._sdk_tipo = "google-genai"
-            assistente_global.ultimo_erro_api = None
-
-    # --- CONTROLES ESPECÍFICOS DO MODO ANÁLISE COMPLETA ---
     btn_simular_escala = False
     if modo_operacao == "Análise Completa":
         st.divider()
@@ -520,7 +483,6 @@ with st.sidebar:
         for idx_bloco, bloco in enumerate(st.session_state.escala_blocos):
             renderizar_bloco_expander(idx_bloco, bloco)
 
-        # --- 1. ADIÇÃO INDIVIDUAL COM ALTERNÂNCIA ESTRITA (IDA -> VOLTA -> IDA...) ---
         st.markdown("**Adicionar Trecho Individual**")
         ultimo_sentido = st.session_state.escala_blocos[-1]["sentido"]
         pode_adicionar_ida = ultimo_sentido == "VOLTA"
@@ -550,7 +512,6 @@ with st.sidebar:
                 st.session_state.escala_blocos.append(criar_bloco_padrao("VOLTA"))
                 st.rerun()
 
-        # --- 2. ADIÇÃO EM LOTE ---
         st.markdown("**Adicionar Vários Percursos (Idas/Voltas)**")
         with st.form("form_adicionar_lote", clear_on_submit=False):
             qtd_lote = int(
@@ -609,13 +570,11 @@ with st.sidebar:
         )
 
 
-# TÍTULO PRINCIPAL
 st.title("Simulador Operacional MagLev-Cobra (UFRJ Fundão)")
 st.caption(
     "Sistema de Levitação Supercondutora HTS (YBCO / LN₂) e Propulsão Linear LIM • Poli / COPPE / UFRJ"
 )
 
-# ANÁLISE COMPLETA
 if modo_operacao == "Análise Completa":
     def executar_escala_completa() -> tuple:
         cobra = ModuloMagLev(
@@ -683,7 +642,6 @@ if modo_operacao == "Análise Completa":
     else:
         st.warning("Nenhum trecho foi concluído antes da interrupção de segurança.")
 
-# TEMPO REAL
 else:
     def inicializar_estado_tempo_real() -> None:
         st.session_state.tr_modulo = ModuloMagLev(

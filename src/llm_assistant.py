@@ -3,6 +3,7 @@ import os
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
+import requests
 
 try:
     from dotenv import load_dotenv
@@ -23,107 +24,96 @@ except ModuleNotFoundError:
         RespostaLLMInvalidaError,
     )
 
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+
 
 class AssistenteMagLev:
-
-    def __init__(self, api_key: Optional[str] = None, modelo: str = "gemini-2.5-flash") -> None:
-        chave_bruta = (
-            api_key
-            or os.environ.get("GEMINI_API_KEY")
-            or os.environ.get("GOOGLE_API_KEY")
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        modelo: Optional[str] = None,
+    ) -> None:
+        chave_bruta = api_key or os.environ.get("OPENROUTER_API_KEY")
+        self.api_key: Optional[str] = (
+            chave_bruta.strip() if chave_bruta and chave_bruta.strip() else None
         )
-        self.api_key: Optional[str] = chave_bruta.strip() if chave_bruta and chave_bruta.strip() else None
-        self.modelo: str = modelo
-        self._sdk_tipo: Optional[str] = None
-        self._cliente: Any = None
+        modelo_env = modelo or os.environ.get("OPENROUTER_MODEL") or "openrouter/free"
+        self.modelo: str = modelo_env.strip()
         self.ultimo_erro_api: Optional[str] = None
-        self._inicializar_cliente()
-
-    def _construir_cliente_genai(self, chave: str):
-        from google import genai
-
-        if chave.startswith("AQ."):
-            return genai.Client(vertexai=True, api_key=chave)
-        if chave.startswith("AIza"):
-            return genai.Client(api_key=chave)
-
-        try:
-            return genai.Client(api_key=chave)
-        except Exception:
-            return genai.Client(vertexai=True, api_key=chave)
-
-    def _inicializar_cliente(self) -> None:
-        if not self.api_key:
-            self._cliente = None
-            self._sdk_tipo = None
-            return
-
-        chave = self.api_key.strip()
-
-        try:
-            self._cliente = self._construir_cliente_genai(chave)
-            self._sdk_tipo = "google-genai"
-            self.ultimo_erro_api = None
-            return
-        except Exception as exc:
-            self.ultimo_erro_api = str(exc)
-
-        try:
-            import google.generativeai as genai_legacy
-            genai_legacy.configure(api_key=chave)
-            self._cliente = genai_legacy.GenerativeModel(self.modelo)
-            self._sdk_tipo = "google-generativeai"
-            self.ultimo_erro_api = None
-        except Exception as exc:
-            self._cliente = None
-            self._sdk_tipo = None
-            self.ultimo_erro_api = str(exc)
 
     @property
     def ia_ativa(self) -> bool:
-        return self._cliente is not None
+        return bool(self.api_key)
 
     def _gerar_texto_llm(self, prompt: str, exigir_api: bool = False) -> str:
-        if not self._cliente:
+        if not self.api_key:
             if exigir_api:
                 raise ChaveAPIAusenteError(
-                    "Chave API GEMINI não configurada. Informe a chave no .env ou na barra lateral."
+                    "Chave OPENROUTER_API_KEY não configurada. Informe a chave no .env ou na barra lateral."
                 )
             return ""
 
-        try:
-            if self._sdk_tipo == "google-genai":
-                resposta = self._cliente.models.generate_content(
-                    model=self.modelo,
-                    contents=prompt,
-                )
-                texto = getattr(resposta, "text", "") or ""
-            else:
-                resposta = self._cliente.generate_content(prompt)
-                texto = getattr(resposta, "text", "") or ""
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+            "X-OpenRouter-Title": "Simulador MagLev-Cobra UFRJ",
+        }
+        payload = {
+            "model": self.modelo,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "Você é um engenheiro especialista em sistemas MagLev supercondutores (HTS/YBCO/LN2) "
+                        "e propulsão linear (LIM) no projeto MagLev-Cobra da UFRJ. Responda em português "
+                        "de forma técnica, objetiva e clara."
+                    ),
+                },
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": 0.3,
+        }
 
-            if not texto.strip():
-                raise RespostaLLMInvalidaError("O modelo LLM retornou uma resposta vazia.")
+        try:
+            resp = requests.post(OPENROUTER_URL, headers=headers, json=payload, timeout=30)
+            resp.raise_for_status()
+            dados = resp.json()
+
+            choices = dados.get("choices") or []
+            if not choices:
+                raise RespostaLLMInvalidaError("A resposta do OpenRouter não contém 'choices'.")
+
+            mensagem = choices[0].get("message") or {}
+            texto = (mensagem.get("content") or "").strip()
+            if not texto:
+                raise RespostaLLMInvalidaError("O modelo retornou conteúdo vazio no OpenRouter.")
+
             self.ultimo_erro_api = None
-            return texto.strip()
+            return texto
         except RespostaLLMInvalidaError as exc:
             self.ultimo_erro_api = str(exc)
             raise
+        except requests.RequestException as exc:
+            detalhe = ""
+            if getattr(exc, "response", None) is not None:
+                detalhe = f" | HTTP {exc.response.status_code}: {exc.response.text[:250]}"
+            msg = f"Falha na requisição ao OpenRouter: {exc}{detalhe}"
+            self.ultimo_erro_api = msg
+            raise FalhaComunicacaoLLMError(msg) from exc
         except Exception as exc:
             self.ultimo_erro_api = str(exc)
-            raise FalhaComunicacaoLLMError(f"Erro ao consultar o modelo Gemini: {exc}") from exc
+            raise FalhaComunicacaoLLMError(f"Erro inesperado ao consultar OpenRouter: {exc}") from exc
 
     def _formatar_aviso_erro_api(self) -> str:
         if not self.ultimo_erro_api:
             return ""
         return (
-            f"\n\n> **Aviso da API Gemini:** Não foi possível concluir a requisição com a chave informada "
+            f"\n\n> **Aviso da API OpenRouter:** Não foi possível concluir a chamada remota "
             f"(`{self.ultimo_erro_api}`)."
         )
 
     def gerar_boletim_estacao(self, telemetria: Dict[str, Any]) -> str:
         prompt = (
-            "Você é o engenheiro copiloto de IA do sistema MagLev-Cobra da UFRJ (Campus Ilha do Fundão).\n"
             f"Analise a telemetria do trecho [{telemetria.get('estacao_origem')} -> {telemetria.get('estacao_destino')}]:\n"
             f"- Veículo: {telemetria.get('id_modulo')}\n"
             f"- Passageiros a Bordo: {telemetria.get('passageiros_a_bordo')} pax\n"
@@ -230,7 +220,6 @@ class AssistenteMagLev:
         }
 
         prompt = (
-            "Você é o engenheiro-chefe do projeto MagLev-Cobra (LASUP / COPPE / Poli / UFRJ).\n"
             "Analise os indicadores consolidados desta simulação na Ilha do Fundão:\n"
             f"{json.dumps(resumo_dados, ensure_ascii=False, indent=2)}\n\n"
             "Produza um parecer técnico estruturado em 3 tópicos curtos em Markdown:\n"
@@ -279,7 +268,6 @@ class AssistenteMagLev:
         ].to_dict(orient="records")
 
         prompt = (
-            "Você é o assistente técnico de engenharia do MagLev-Cobra (UFRJ). "
             "Responda de forma clara, técnica e objetiva usando exclusivamente os dados abaixo:\n"
             f"TELEMETRIA: {json.dumps(tabela_resumo, ensure_ascii=False)}\n\n"
             f"PERGUNTA DO OPERADOR: {pergunta}"
@@ -304,7 +292,7 @@ class AssistenteMagLev:
             return resposta_local + self._formatar_aviso_erro_api()
         return (
             resposta_local
-            + " *(Informe sua Chave API GEMINI na barra lateral para respostas generativas livres em linguagem natural.)*"
+            + " *(Informe sua Chave API OpenRouter na barra lateral para respostas generativas livres.)*"
         )
 
     def _gerar_boletim_offline(self, t: Dict[str, Any]) -> str:
